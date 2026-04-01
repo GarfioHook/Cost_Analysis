@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard Ejecutivo - Compras YTD</title>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <style>
+        :root {
+            --primary: #1e3a8a; --secondary: #3b82f6; --accent: #f59e0b;
+            --success: #10b981; --danger: #ef4444; --bg: #f3f4f6;
+            --card-bg: #ffffff; --text-dark: #1f2937; --text-muted: #6b7280;
+        }
+        * { margin: 0; padding: 0; box-sizing: border-box; font-family: 'Segoe UI', Tahoma, sans-serif; }
+        body { background-color: var(--bg); color: var(--text-dark); padding-bottom: 50px; }
+        
+        header { background-color: var(--primary); color: white; padding: 20px 40px; display: flex; justify-content: space-between; align-items: center; box-shadow: 0 4px 6px rgba(0,0,0,0.1); }
+        header h1 { font-size: 1.5rem; font-weight: 600; }
+        .filter-container { display: flex; gap: 15px; align-items: center; }
+        select { padding: 8px 12px; border-radius: 6px; border: none; font-size: 1rem; outline: none; cursor: pointer; }
+
+        .container { max-width: 1600px; margin: 20px auto; padding: 0 20px; }
+        #loading { text-align: center; padding: 50px; font-size: 1.2rem; color: var(--primary); font-weight: bold;}
+
+        /* Executive Summary */
+        .executive-summary { background: var(--card-bg); padding: 20px; border-left: 5px solid var(--accent); border-radius: 8px; margin-bottom: 20px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        .executive-summary h2 { color: var(--primary); margin-bottom: 10px; font-size: 1.2rem; }
+        .executive-summary ul { margin-left: 20px; color: var(--text-dark); line-height: 1.6; font-size: 0.95rem; }
+
+        /* KPIs */
+        .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 15px; margin-bottom: 20px; }
+        .kpi-card { background: var(--card-bg); padding: 15px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); text-align: center; border-bottom: 4px solid transparent;}
+        .kpi-card h3 { font-size: 0.75rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.5px; margin-bottom: 8px; }
+        .kpi-card .value { font-size: 1.4rem; font-weight: bold; color: var(--primary); }
+        .kpi-card .trend { font-size: 0.8rem; margin-top: 5px; font-weight: bold; }
+        
+        .trend.up { color: var(--danger); }
+        .trend.down { color: var(--success); }
+        .trend.neutral { color: var(--text-muted); }
+        .val-danger { color: var(--danger) !important; }
+        .val-success { color: var(--success) !important; }
+
+        /* Dos Columnas Principales */
+        .main-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 30px; margin-bottom: 20px; }
+        .col-section { display: flex; flex-direction: column; gap: 20px; }
+        .section-header { background: var(--primary); color: white; padding: 10px 15px; border-radius: 6px; font-size: 1.1rem; font-weight: bold; text-align: center; }
+
+        /* Charts & Tables */
+        .card { background: var(--card-bg); padding: 20px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.05); }
+        .chart-container { position: relative; height: 280px; width: 100%; }
+        
+        .card h2 { font-size: 1rem; margin-bottom: 15px; color: var(--primary); border-bottom: 1px solid #e5e7eb; padding-bottom: 8px;}
+        table { width: 100%; border-collapse: collapse; text-align: left; }
+        th, td { padding: 8px 10px; border-bottom: 1px solid #e5e7eb; font-size: 0.8rem; }
+        th { background-color: var(--bg); color: var(--text-muted); font-weight: 600; text-transform: uppercase; font-size: 0.75rem; }
+        tr:hover { background-color: #f9fafb; }
+        .text-right { text-align: right; }
+        .badge { padding: 3px 6px; border-radius: 12px; font-size: 0.75rem; font-weight: bold; display: inline-block; min-width: 50px; text-align: center;}
+        .badge-danger { background: #fee2e2; color: #991b1b; }
+        .badge-success { background: #d1fae5; color: #065f46; }
+
+        @media (max-width: 1024px) {
+            .main-layout { grid-template-columns: 1fr; }
+        }
+    </style>
+</head>
+<body>
+
+    <header>
+        <h1>Dashboard Ejecutivo: Análisis de Compras YTD</h1>
+        <div class="filter-container">
+            <label for="familyFilter">Filtrar por Familia:</label>
+            <select id="familyFilter" onchange="updateDashboard()">
+                <option value="ALL">GLOBAL (Todas las Familias)</option>
+            </select>
+        </div>
+    </header>
+
+    <div id="loading">Cargando datos. Asegúrese de ejecutar el script Python...</div>
+
+    <div class="container" id="dashboard-content" style="display: none;">
+        
+        <!-- KPIs Globales -->
+        <div class="kpi-grid">
+            <div class="kpi-card" style="border-bottom-color: var(--primary)">
+                <h3>Gasto Base 2025 (YTD)</h3>
+                <div class="value" id="kpiSpend25">$0</div>
+            </div>
+            <div class="kpi-card" style="border-bottom-color: var(--primary)">
+                <h3>Gasto Real 2026 (YTD)</h3>
+                <div class="value" id="kpiSpend26">$0</div>
+            </div>
+            <div class="kpi-card" style="border-bottom-color: var(--text-dark)">
+                <h3>Var. Total Gasto</h3>
+                <div class="value" id="kpiVarSpendValue">$0</div>
+                <div class="trend" id="kpiVarSpendPct">0%</div>
+            </div>
+            <div class="kpi-card" style="border-bottom-color: var(--secondary)">
+                <h3>Efecto Volumen ($)</h3>
+                <div class="value" id="kpiEfectoVol">$0</div>
+                <div class="trend" id="trendVolPct">0% sobre base</div>
+            </div>
+            <div class="kpi-card" style="border-bottom-color: var(--accent)">
+                <h3>Efecto Precio ($)</h3>
+                <div class="value" id="kpiEfectoPrecio">$0</div>
+                <div class="trend" id="trendPricePct">0% de inflación</div>
+            </div>
+        </div>
+
+        <div class="executive-summary">
+            <h2>Conclusiones Financieras</h2>
+            <ul id="conclusionsList"></ul>
+        </div>
+
+        <div class="main-layout">
+            <!-- COLUMNA IZQUIERDA: PROVEEDORES -->
+            <div class="col-section">
+                <div class="section-header">Análisis de Proveedores</div>
+                
+                <div class="card">
+                    <h2>Top 10 Proveedores por Mayor Gasto 2026</h2>
+                    <div class="chart-container"><canvas id="chartTopSuppliers"></canvas></div>
+                </div>
+
+                <div class="card">
+                    <h2>Top 10 Proveedores - Mayor Alza de Tarifas (Riesgo)</h2>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Proveedor</th>
+                                <th class="text-right" title="Monto base 2025 solo de productos que se volvieron a comprar en 2026">Base Comp. 25</th>
+                                <th class="text-right">Inflación %</th>
+                                <th class="text-right">Efecto Precio ($)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableSuppInc"></tbody>
+                    </table>
+                </div>
+
+                <div class="card">
+                    <h2>Top 10 Proveedores - Mayor Baja de Tarifas (Ahorro)</h2>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Proveedor</th>
+                                <th class="text-right" title="Monto base 2025 solo de productos que se volvieron a comprar en 2026">Base Comp. 25</th>
+                                <th class="text-right">Ahorro %</th>
+                                <th class="text-right">Efecto Precio ($)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableSuppDec"></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <!-- COLUMNA DERECHA: PRODUCTOS -->
+            <div class="col-section">
+                <div class="section-header">Análisis de Productos</div>
+                
+                <div class="card">
+                    <h2>Top 10 Productos por Mayor Gasto 2026</h2>
+                    <div class="chart-container"><canvas id="chartTopProducts"></canvas></div>
+                </div>
+
+                <div class="card">
+                    <h2>Top 10 Productos - Mayor Impacto por Alza de Precio</h2>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Producto</th>
+                                <th class="text-right">Precio 25</th>
+                                <th class="text-right">Precio 26</th>
+                                <th class="text-right">Var. %</th>
+                                <th class="text-right">Efecto Precio ($)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableProdInc"></tbody>
+                    </table>
+                </div>
+
+                <div class="card">
+                    <h2>Top 10 Productos - Mayor Ahorro por Baja de Precio</h2>
+                    <table>
+                        <thead>
+                            <tr>
+                                <th>Producto</th>
+                                <th class="text-right">Precio 25</th>
+                                <th class="text-right">Precio 26</th>
+                                <th class="text-right">Var. %</th>
+                                <th class="text-right">Efecto Precio ($)</th>
+                            </tr>
+                        </thead>
+                        <tbody id="tableProdDec"></tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+    </div>
+
+<script>
+// Formatters
+const formatCurrency = (num) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 0 }).format(num);
+const formatPrice = (num) => new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: 4 }).format(num);
+
+let dataFamilias = [], dataProductos = [], dataProveedores = [];
+let chartProducts, chartSuppliers;
+
+function parseCSV(text) {
+    const lines = text.trim().split('\n');
+    const headers = lines[0].split(',');
+    return lines.slice(1).map(line => {
+        const values = line.split(',');
+        let obj = {};
+        headers.forEach((header, i) => {
+            let val = values[i];
+            if(!isNaN(val) && val.trim() !== '') val = parseFloat(val);
+            obj[header.trim()] = val;
+        });
+        return obj;
+    });
+}
+
+async function loadData() {
+    try {
+        const [resFam, resProd, resProv] = await Promise.all([
+            fetch('resumen_familias.csv'), fetch('resumen_productos.csv'), fetch('resumen_proveedores.csv')
+        ]);
+        dataFamilias = parseCSV(await resFam.text());
+        dataProductos = parseCSV(await resProd.text());
+        dataProveedores = parseCSV(await resProv.text());
+
+        populateDropdown();
+        document.getElementById('loading').style.display = 'none';
+        document.getElementById('dashboard-content').style.display = 'block';
+        updateDashboard();
+    } catch (error) {
+        document.getElementById('loading').innerHTML = "<b>Error al cargar los datos.</b><br>Revise el servidor Python.";
+    }
+}
+
+function populateDropdown() {
+    const select = document.getElementById('familyFilter');
+    dataFamilias.forEach(row => {
+        if(row.FAMILIA !== 'ALL') {
+            const opt = document.createElement('option');
+            opt.value = row.FAMILIA;
+            opt.textContent = row.FAMILIA;
+            select.appendChild(opt);
+        }
+    });
+}
+
+function colorValue(el, valor, isPrice = false, showSign = true) {
+    let sign = (showSign && valor > 0) ? '+' : '';
+    el.innerText = sign + formatCurrency(valor);
+    el.className = 'value';
+    if(isPrice) {
+        if(valor > 0) el.classList.add('val-danger');
+        if(valor < 0) el.classList.add('val-success');
+    }
+}
+
+function renderBarChart(canvasId, dataArray, nameKey, chartRef) {
+    // Ordenar descendente POR MONTO_2026 (Tal como solicitado)
+    const finalData = [...dataArray].sort((a, b) => b.MONTO_2026 - a.MONTO_2026).slice(0, 10);
+    const labels = finalData.map(d => d[nameKey].length > 25 ? d[nameKey].substring(0, 25) + '...' : d[nameKey]);
+    
+    const ctx = document.getElementById(canvasId).getContext('2d');
+    if (chartRef) chartRef.destroy();
+
+    return new Chart(ctx, {
+        type: 'bar',
+        data: {
+            labels: labels,
+            datasets: [
+                { label: 'Gasto 2025', data: finalData.map(d => d.MONTO_2025), backgroundColor: '#93c5fd' },
+                { label: 'Gasto 2026', data: finalData.map(d => d.MONTO_2026), backgroundColor: '#1e3a8a' }
+            ]
+        },
+        options: {
+            responsive: true, maintainAspectRatio: false,
+            plugins: { tooltip: { callbacks: { label: c => formatCurrency(c.raw) } }, legend: { position: 'bottom'} }
+        }
+    });
+}
+
+function renderProdTable(tbodyId, array, isInc) {
+    const tbody = document.getElementById(tbodyId);
+    tbody.innerHTML = '';
+    array.forEach(item => {
+        const tr = document.createElement('tr');
+        const sign = item.VAR_PRECIO > 0 ? '+' : '';
+        const bClass = isInc ? 'badge-danger' : 'badge-success';
+        const colorEf = item.EFECTO_PRECIO > 0 ? 'color: var(--danger)' : 'color: var(--success)';
+        
+        tr.innerHTML = `<td>${item.PRODUCTO}</td>
+                        <td class="text-right">${formatPrice(item.PRECIO_2025)}</td>
+                        <td class="text-right">${formatPrice(item.PRECIO_2026)}</td>
+                        <td class="text-right"><span class="badge ${bClass}">${sign}${item.VAR_PRECIO.toFixed(1)}%</span></td>
+                        <td class="text-right" style="font-weight:bold; ${colorEf}">${(item.EFECTO_PRECIO>0?'+':'')}${formatCurrency(item.EFECTO_PRECIO)}</td>`;
+        tbody.appendChild(tr);
+    });
+}
+
+function renderSuppTable(tbodyId, array, isInc) {
+    const tbody = document.getElementById(tbodyId);
+    tbody.innerHTML = '';
+    array.forEach(item => {
+        const tr = document.createElement('tr');
+        const colorEf = item.EFECTO_PRECIO > 0 ? 'color: var(--danger)' : 'color: var(--success)';
+        const bClass = isInc ? 'badge-danger' : 'badge-success';
+        const sign = item.VAR_PRECIO_PCT > 0 ? '+' : '';
+
+        tr.innerHTML = `<td>${item.PROVEEDOR}</td>
+                        <td class="text-right">${formatCurrency(item.MONTO_COMP_2025)}</td>
+                        <td class="text-right"><span class="badge ${bClass}">${sign}${item.VAR_PRECIO_PCT.toFixed(1)}%</span></td>
+                        <td class="text-right" style="font-weight:bold; ${colorEf}">${(item.EFECTO_PRECIO>0?'+':'')}${formatCurrency(item.EFECTO_PRECIO)}</td>`;
+        tbody.appendChild(tr);
+    });
+}
+
+function updateDashboard() {
+    const selectedFamily = document.getElementById('familyFilter').value;
+
+    // 1. Llenar KPIs Globales
+    const kpiRow = dataFamilias.find(d => d.FAMILIA === selectedFamily);
+    if(kpiRow) {
+        document.getElementById('kpiSpend25').innerText = formatCurrency(kpiRow.MONTO_2025);
+        document.getElementById('kpiSpend26').innerText = formatCurrency(kpiRow.MONTO_2026);
+        
+        const difSpend = kpiRow.MONTO_2026 - kpiRow.MONTO_2025;
+        colorValue(document.getElementById('kpiVarSpendValue'), difSpend, true);
+        const pTrend = document.getElementById('kpiVarSpendPct');
+        pTrend.innerText = `${difSpend>0?'▲':'▼'} ${Math.abs(kpiRow.VAR_GASTO).toFixed(1)}%`;
+        pTrend.className = 'trend ' + (difSpend > 0 ? 'up' : 'down');
+
+        colorValue(document.getElementById('kpiEfectoVol'), kpiRow.EFECTO_VOLUMEN, false);
+        document.getElementById('trendVolPct').innerText = kpiRow.VAR_VOLUMEN_PCT.toFixed(1) + '% sobre base 25';
+
+        colorValue(document.getElementById('kpiEfectoPrecio'), kpiRow.EFECTO_PRECIO, true);
+        document.getElementById('trendPricePct').innerText = kpiRow.VAR_PRECIO_PCT.toFixed(1) + '% inflacion real';
+    }
+
+    // 2. Filtros y Agregaciones (Por Familia o Global)
+    let prods = dataProductos.filter(d => selectedFamily === 'ALL' || d.FAMILIA === selectedFamily);
+    let provs = dataProveedores.filter(d => selectedFamily === 'ALL' || d.FAMILIA === selectedFamily);
+
+    const aggProds = {}, aggProvs = {};
+    prods.forEach(p => {
+        if(!aggProds[p.PRODUCTO]) aggProds[p.PRODUCTO] = { PRODUCTO: p.PRODUCTO, MONTO_2025:0, MONTO_2026:0, CANTIDAD_2025:0, CANTIDAD_2026:0, MONTO_COMP_2025:0, EFECTO_PRECIO:0 };
+        aggProds[p.PRODUCTO].MONTO_2025 += p.MONTO_2025;
+        aggProds[p.PRODUCTO].MONTO_2026 += p.MONTO_2026;
+        aggProds[p.PRODUCTO].CANTIDAD_2025 += p.CANTIDAD_2025;
+        aggProds[p.PRODUCTO].CANTIDAD_2026 += p.CANTIDAD_2026;
+        aggProds[p.PRODUCTO].MONTO_COMP_2025 += p.MONTO_COMP_2025;
+        aggProds[p.PRODUCTO].EFECTO_PRECIO += p.EFECTO_PRECIO;
+    });
+
+    provs.forEach(p => {
+        if(!aggProvs[p.PROVEEDOR]) aggProvs[p.PROVEEDOR] = { PROVEEDOR: p.PROVEEDOR, MONTO_2025:0, MONTO_2026:0, MONTO_COMP_2025:0, EFECTO_PRECIO:0 };
+        aggProvs[p.PROVEEDOR].MONTO_2025 += p.MONTO_2025;
+        aggProvs[p.PROVEEDOR].MONTO_2026 += p.MONTO_2026;
+        aggProvs[p.PROVEEDOR].MONTO_COMP_2025 += p.MONTO_COMP_2025;
+        aggProvs[p.PROVEEDOR].EFECTO_PRECIO += p.EFECTO_PRECIO;
+    });
+
+    const flatProds = Object.values(aggProds).map(p => {
+        p.PRECIO_2025 = p.CANTIDAD_2025 > 0 ? p.MONTO_2025 / p.CANTIDAD_2025 : 0;
+        p.PRECIO_2026 = p.CANTIDAD_2026 > 0 ? p.MONTO_2026 / p.CANTIDAD_2026 : 0;
+        p.VAR_PRECIO = p.PRECIO_2025 > 0 ? ((p.PRECIO_2026 - p.PRECIO_2025) / p.PRECIO_2025) * 100 : 0;
+        return p;
+    });
+
+    const flatProvs = Object.values(aggProvs).map(p => {
+        p.VAR_PRECIO_PCT = p.MONTO_COMP_2025 > 0 ? (p.EFECTO_PRECIO / p.MONTO_COMP_2025) * 100 : 0;
+        return p;
+    });
+
+    // 3. Gráficos ordenados por Gasto 2026
+    chartProducts = renderBarChart('chartTopProducts', flatProds, 'PRODUCTO', chartProducts);
+    chartSuppliers = renderBarChart('chartTopSuppliers', flatProvs, 'PROVEEDOR', chartSuppliers);
+
+    // 4. Tablas Proveedores (Solo considerables = MONTO_COMP_2025 > 0)
+    const validProvs = flatProvs.filter(p => p.MONTO_COMP_2025 > 0);
+    const provInc = [...validProvs].filter(p => p.EFECTO_PRECIO > 0).sort((a,b) => b.EFECTO_PRECIO - a.EFECTO_PRECIO).slice(0,10);
+    const provDec = [...validProvs].filter(p => p.EFECTO_PRECIO < 0).sort((a,b) => a.EFECTO_PRECIO - b.EFECTO_PRECIO).slice(0,10);
+    renderSuppTable('tableSuppInc', provInc, true);
+    renderSuppTable('tableSuppDec', provDec, false);
+
+    // 5. Tablas Productos (Solo comparables)
+    const validProds = flatProds.filter(p => p.MONTO_COMP_2025 > 0);
+    const prodInc = [...validProds].filter(p => p.EFECTO_PRECIO > 0).sort((a,b) => b.EFECTO_PRECIO - a.EFECTO_PRECIO).slice(0,10);
+    const prodDec = [...validProds].filter(p => p.EFECTO_PRECIO < 0).sort((a,b) => a.EFECTO_PRECIO - b.EFECTO_PRECIO).slice(0,10);
+    renderProdTable('tableProdInc', prodInc, true);
+    renderProdTable('tableProdDec', prodDec, false);
+
+    // 6. Conclusiones Ejecutivas
+    const ul = document.getElementById('conclusionsList');
+    ul.innerHTML = '';
+    const ctx = selectedFamily === 'ALL' ? 'A nivel global' : `Para la familia <strong>${selectedFamily}</strong>`;
+    
+    if(kpiRow) {
+        ul.innerHTML += `<li>${ctx}, el gasto total de compras varió en <strong>${formatCurrency(kpiRow.MONTO_2026 - kpiRow.MONTO_2025)}</strong>.</li>`;
+        let dText = kpiRow.EFECTO_PRECIO > 0 ? '<span style="color:var(--danger)">un sobrecosto de inflación</span>' : '<span style="color:var(--success)">un ahorro por tarifas</span>';
+        ul.innerHTML += `<li>El efecto aislado por volúmenes fue de <strong>${formatCurrency(kpiRow.EFECTO_VOLUMEN)}</strong>, mientras que los precios generaron ${dText} neto de <strong>${formatCurrency(kpiRow.EFECTO_PRECIO)}</strong>.</li>`;
+    }
+
+    if(provInc.length > 0) {
+        ul.innerHTML += `<li><strong>Riesgo Proveedor:</strong> <em>${provInc[0].PROVEEDOR}</em> es el proveedor con mayor impacto negativo al incrementar sus precios un <strong>${provInc[0].VAR_PRECIO_PCT.toFixed(1)}%</strong>, costando a la empresa <strong>${formatCurrency(provInc[0].EFECTO_PRECIO)}</strong> adicionales este periodo.</li>`;
+    }
+    if(prodDec.length > 0) {
+        ul.innerHTML += `<li><strong>Oportunidad Producto:</strong> El producto <em>${prodDec[0].PRODUCTO}</em> fue la principal fuente de ahorros, generando una ganancia de <strong>${formatCurrency(Math.abs(prodDec[0].EFECTO_PRECIO))}</strong> debido a una caída de precio del <strong>${Math.abs(prodDec[0].VAR_PRECIO).toFixed(1)}%</strong>.</li>`;
+    }
+}
+
+window.onload = loadData;
+</script>
+</body>
+</html>
